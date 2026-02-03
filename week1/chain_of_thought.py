@@ -8,7 +8,10 @@ load_dotenv()
 NUM_RUNS_TIMES = 5
 
 # TODO: Fill this in!
-YOUR_SYSTEM_PROMPT = ""
+# Let's work this out in a step by step way to be sure we have the right answer.
+YOUR_SYSTEM_PROMPT = """
+You will be asked with several math questions, you are expected to solve them precisely, think step by step and double check the answer.
+"""
 
 
 USER_PROMPT = """
