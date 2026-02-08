@@ -1,0 +1,164 @@
+diff --git a/week2/app/routers/action_items.py b/week2/app/routers/action_items.py
+index 7c6deff..150cd37 100644
+--- a/week2/app/routers/action_items.py
++++ b/week2/app/routers/action_items.py
+@@ -13,7 +13,7 @@ from ..schemas import (
+     MarkDoneRequest,
+     MarkDoneResponse,
+ )
+-from ..services.extract import extract_action_items
++from ..services.extract import extract_action_items, extract_action_items_llm
+ 
+ 
+ router = APIRouter(prefix="/action-items", tags=["action-items"])
+@@ -37,6 +37,24 @@ def extract(payload: ExtractRequest) -> ExtractResponse:
+     )
+ 
+ 
++@router.post("/extract-llm", response_model=ExtractResponse)
++def extract_llm(payload: ExtractRequest) -> ExtractResponse:
++    note_id: Optional[int] = None
++    if payload.save_note:
++        note_id = db.insert_note(payload.text)
++
++    try:
++        items = extract_action_items_llm(payload.text)
++    except Exception as exc:
++        raise HTTPException(status_code=502, detail=f"LLM extraction failed: {exc}") from exc
++
++    ids = db.insert_action_items(items, note_id=note_id)
++    return ExtractResponse(
++        note_id=note_id,
++        items=[ActionItemResponse(id=i, text=t) for i, t in zip(ids, items)],
++    )
++
++
+ @router.get("", response_model=list[ActionItemDetail])
+ def list_all(note_id: Optional[int] = None) -> list[ActionItemDetail]:
+     rows = db.list_action_items(note_id=note_id)
+diff --git a/week2/app/routers/notes.py b/week2/app/routers/notes.py
+index da4619e..1d340e0 100644
+--- a/week2/app/routers/notes.py
++++ b/week2/app/routers/notes.py
+@@ -9,6 +9,12 @@ from ..schemas import NoteCreate, NoteResponse
+ router = APIRouter(prefix="/notes", tags=["notes"])
+ 
+ 
++@router.get("", response_model=list[NoteResponse])
++def list_notes() -> list[NoteResponse]:
++    rows = db.list_notes()
++    return [NoteResponse(**r) for r in rows]
++
++
+ @router.post("", response_model=NoteResponse)
+ def create_note(payload: NoteCreate) -> NoteResponse:
+     note_id = db.insert_note(payload.content)
+diff --git a/week2/frontend/index.html b/week2/frontend/index.html
+index 1ace101..d9563b9 100644
+--- a/week2/frontend/index.html
++++ b/week2/frontend/index.html
+@@ -6,13 +6,18 @@
+     <title>Action Item Extractor</title>
+     <style>
+       body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, sans-serif; margin: 2rem auto; max-width: 800px; padding: 0 1rem; }
+-      h1 { font-size: 1.5rem; }
++      h1, h2 { font-size: 1.5rem; } h2 { font-size: 1.25rem; margin-top: 2rem; }
+       textarea { width: 100%; min-height: 160px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace; }
+-      button { padding: 0.5rem 1rem; }
++      button { padding: 0.5rem 1rem; cursor: pointer; }
+       .items { margin-top: 1rem; }
+       .item { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
+       .muted { color: #6b7280; font-size: 0.875rem; }
+       .row { display: flex; gap: 0.5rem; align-items: center; }
++      .note { border: 1px solid #e5e7eb; border-radius: 0.375rem; padding: 0.75rem; margin-bottom: 0.5rem; }
++      .note-id { font-weight: 600; }
++      .note-date { color: #6b7280; font-size: 0.75rem; }
++      .note-content { white-space: pre-wrap; margin-top: 0.25rem; }
++      #notes { margin-top: 1rem; }
+     </style>
+   </head>
+   <body>
+@@ -24,25 +29,37 @@
+     <div class="row">
+       <label class="row"><input id="save_note" type="checkbox" checked /> Save as note</label>
+       <button id="extract">Extract</button>
++      <button id="extract-llm">Extract LLM</button>
+     </div>
+ 
+     <div class="items" id="items"></div>
+ 
++    <hr />
++    <div class="row">
++      <h2 style="margin:0">Notes</h2>
++      <button id="list-notes">List Notes</button>
++    </div>
++    <div id="notes"></div>
++
+     <script>
+       const $ = (sel) => document.querySelector(sel);
+       const itemsEl = $('#items');
+-      const btn = $('#extract');
+-      btn.addEventListener('click', async () => {
++      const notesEl = $('#notes');
++
++      async function doExtract(endpoint) {
+         const text = $('#text').value;
+         const save = $('#save_note').checked;
+         itemsEl.textContent = 'Extracting...';
+         try {
+-          const res = await fetch('/action-items/extract', {
++          const res = await fetch(endpoint, {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({ text, save_note: save }),
+           });
+-          if (!res.ok) throw new Error('Request failed');
++          if (!res.ok) {
++            const err = await res.json().catch(() => null);
++            throw new Error(err?.detail || 'Request failed');
++          }
+           const data = await res.json();
+           if (!data.items || data.items.length === 0) {
+             itemsEl.innerHTML = '<p class="muted">No action items found.</p>';
+@@ -63,12 +80,37 @@
+           });
+         } catch (err) {
+           console.error(err);
+-          itemsEl.textContent = 'Error extracting items';
++          itemsEl.textContent = 'Error: ' + err.message;
++        }
++      }
++
++      $('#extract').addEventListener('click', () => doExtract('/action-items/extract'));
++      $('#extract-llm').addEventListener('click', () => doExtract('/action-items/extract-llm'));
++
++      $('#list-notes').addEventListener('click', async () => {
++        notesEl.textContent = 'Loading...';
++        try {
++          const res = await fetch('/notes');
++          if (!res.ok) throw new Error('Request failed');
++          const data = await res.json();
++          if (data.length === 0) {
++            notesEl.innerHTML = '<p class="muted">No notes yet.</p>';
++            return;
++          }
++          notesEl.innerHTML = data.map(n => (
++            `<div class="note"><span class="note-id">#${n.id}</span> <span class="note-date">${n.created_at}</span><div class="note-content">${escapeHtml(n.content)}</div></div>`
++          )).join('');
++        } catch (err) {
++          console.error(err);
++          notesEl.textContent = 'Error loading notes';
+         }
+       });
+ 
++      function escapeHtml(s) {
++        const d = document.createElement('div');
++        d.textContent = s;
++        return d.innerHTML;
++      }
+     </script>
+   </body>
+-  </html>
+-
+-
++</html>

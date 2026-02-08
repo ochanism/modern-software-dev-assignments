@@ -1,0 +1,46 @@
+diff --git a/week2/app/services/extract.py b/week2/app/services/extract.py
+index 9b3b861..2bf836c 100644
+--- a/week2/app/services/extract.py
++++ b/week2/app/services/extract.py
+@@ -6,6 +6,7 @@ from typing import List
+ import json
+ from typing import Any
+ from ollama import chat
++from pydantic import BaseModel
+ from dotenv import load_dotenv
+ 
+ load_dotenv()
+@@ -87,3 +88,33 @@ def _looks_imperative(sentence: str) -> bool:
+         "investigate",
+     }
+     return first.lower() in imperative_starters
++
++
++class ActionItems(BaseModel):
++    items: List[str]
++
++
++def extract_action_items_llm(text: str) -> List[str]:
++    response = chat(
++        model="llama3.1:8b",
++        messages=[
++            {
++                "role": "system",
++                "content": (
++                    "You are an assistant that extracts action items from text. "
++                    "Return ONLY the action items as a JSON object with an 'items' key "
++                    "containing an array of strings. Each string should be a concise, "
++                    "actionable task. If there are no action items, return an empty array."
++                ),
++            },
++            {
++                "role": "user",
++                "content": text,
++            },
++        ],
++        format=ActionItems.model_json_schema(),
++        options={"temperature": 0},
++    )
++
++    result = ActionItems.model_validate_json(response.message.content)
++    return result.items
