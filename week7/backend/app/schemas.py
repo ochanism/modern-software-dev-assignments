@@ -44,3 +44,18 @@ class ActionItemPatch(BaseModel):
     completed: bool | None = None
 
 
+class ExtractRequest(BaseModel):
+    content: str
+
+
+class ExtractedItemRead(BaseModel):
+    text: str
+    priority: str
+    assignee: str | None
+    deadline: str | None
+    source_prefix: str
+
+
+class ExtractResponse(BaseModel):
+    items: list[ExtractedItemRead]
+    count: int
