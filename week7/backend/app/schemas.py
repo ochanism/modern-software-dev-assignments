@@ -1,11 +1,21 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class NoteCreate(BaseModel):
     title: str
     content: str
+
+
+class TagRead(BaseModel):
+    id: int
+    name: str
+    color: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class NoteRead(BaseModel):
@@ -14,9 +24,9 @@ class NoteRead(BaseModel):
     content: str
     created_at: datetime
     updated_at: datetime
+    tags: list[TagRead] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class NotePatch(BaseModel):
@@ -35,8 +45,7 @@ class ActionItemRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ActionItemPatch(BaseModel):
@@ -44,3 +53,15 @@ class ActionItemPatch(BaseModel):
     completed: bool | None = None
 
 
+class TagCreate(BaseModel):
+    name: str
+    color: str | None = None
+
+
+class TagPatch(BaseModel):
+    name: str | None = None
+    color: str | None = None
+
+
+class TagAddRequest(BaseModel):
+    tag_id: int
